@@ -10,11 +10,11 @@
 
   <meta property="og:type" content="website">
   <meta property="og:title" content="✦ A Christmas Surprise ✦">
-  <meta property="og:description" content="Click the gift box for an interactive ASCII surprise.">
+  <meta property="og:description" content="Click the gift box for a surprise.">
   <meta property="og:url" content="https://Debzillaa.github.io/christmas-kitty/">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="✦ A Christmas Surprise ✦">
-  <meta name="twitter:description" content="Click the gift box for an interactive ASCII surprise.">
+  <meta name="twitter:description" content="Click the gift box for a surprise.">
 
   <style>
     * {
@@ -30,16 +30,12 @@
       height: 100%;
       background: #070508;
       overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
       font-family: "Consolas", "Menlo", "DejaVu Sans Mono", "Courier New", monospace;
     }
     #stage {
       display: block;
       width: 100vw;
       height: 100vh;
-      object-fit: contain;
       cursor: pointer;
     }
   </style>
@@ -49,35 +45,60 @@
 
   <script>
     (() => {
+      // virtual scene dimensions
       const ART_W = 1080;
       const ART_H = 1180;
-      const COLS = 135;
-      const ROWS = 78;
-      const CW = ART_W / COLS;
-      const CH = ART_H / ROWS;
-
-      // offscreen render size (2x2 samples per ASCII cell)
-      const SRC_W = COLS * 2;
-      const SRC_H = ROWS * 2;
-      const SX = SRC_W / ART_W;
-      const SY = SRC_H / ART_H;
-
       const RAMP = " .,:;-=+*#%@";
 
       const stage = document.getElementById("stage");
       const sctx = stage.getContext("2d", { alpha: false });
-      stage.width = ART_W;
-      stage.height = ART_H;
 
       const off = document.createElement("canvas");
-      off.width = SRC_W;
-      off.height = SRC_H;
       const ctx = off.getContext("2d", { willReadFrequently: true });
 
       const bloomCvs = document.createElement("canvas");
-      bloomCvs.width = ART_W / 4;
-      bloomCvs.height = ART_H / 4;
       const bctx = bloomCvs.getContext("2d");
+
+      // responsive layout state
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let scale = 1;
+      let ox = 0;
+      let oy = 0;
+      let COLS = 135;
+      let ROWS = 78;
+      let CW = 8;
+      let CH = 15;
+      let SRC_W = COLS * 2;
+      let SRC_H = ROWS * 2;
+
+      function resize() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        stage.width = viewW;
+        stage.height = viewH;
+
+        scale = Math.min(viewW / ART_W, viewH / ART_H);
+        ox = (viewW - ART_W * scale) / 2;
+        oy = (viewH - ART_H * scale) / 2;
+
+        // keep ASCII cell size readable across desktop and mobile
+        CW = Math.max(5, Math.round(8 * scale));
+        CH = Math.max(9, Math.round(15 * scale));
+        COLS = Math.ceil(viewW / CW);
+        ROWS = Math.ceil(viewH / CH);
+
+        SRC_W = COLS * 2;
+        SRC_H = ROWS * 2;
+        off.width = SRC_W;
+        off.height = SRC_H;
+
+        bloomCvs.width = Math.max(1, Math.floor(viewW / 4));
+        bloomCvs.height = Math.max(1, Math.floor(viewH / 4));
+      }
+
+      resize();
+      window.addEventListener("resize", resize);
 
       // math helpers
       const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -394,21 +415,28 @@
         return { head, hdy, face, earL, earR, rise: riseAt(t), sq: squashAt(t) };
       }
 
-      // background room
+      // background room (extends across the full viewport)
       function drawRoom(t, roomLit) {
-        const wg = ctx.createLinearGradient(0, 0, 0, 980);
+        const minX = -ox / scale - 40;
+        const maxX = (viewW - ox) / scale + 40;
+        const minY = -oy / scale - 40;
+        const maxY = (viewH - oy) / scale + 40;
+        const spanW = maxX - minX;
+
+        const wg = ctx.createLinearGradient(0, Math.min(0, minY), 0, 980);
         wg.addColorStop(0, "#4c303a");
         wg.addColorStop(1, "#321f23");
         ctx.fillStyle = wg;
-        ctx.fillRect(0, 0, ART_W, 980);
+        ctx.fillRect(minX, minY, spanW, 980 - minY);
 
         ctx.fillStyle = "#6e4646";
-        ctx.fillRect(0, 930, ART_W, 50);
-        const fg = ctx.createLinearGradient(0, 980, 0, ART_H);
+        ctx.fillRect(minX, 930, spanW, 50);
+
+        const fg = ctx.createLinearGradient(0, 980, 0, Math.max(ART_H, maxY));
         fg.addColorStop(0, "#7a4e3b");
         fg.addColorStop(1, "#503024");
         ctx.fillStyle = fg;
-        ctx.fillRect(0, 980, ART_W, ART_H - 980);
+        ctx.fillRect(minX, 980, spanW, maxY - 980);
 
         // window view
         const gx0 = 0, gy0 = 30, gx1 = 250, gy1 = 520, HZ = 372;
@@ -515,7 +543,7 @@
 
         if (roomLit < 0.99) {
           ctx.fillStyle = `rgba(7, 5, 10, ${0.84 * (1 - roomLit)})`;
-          ctx.fillRect(0, 0, ART_W, ART_H);
+          ctx.fillRect(minX, minY, spanW, maxY - minY);
         }
       }
 
@@ -1041,13 +1069,15 @@
       function drawAsciiFrame(t, roomLit) {
         const img = ctx.getImageData(0, 0, SRC_W, SRC_H).data;
         sctx.fillStyle = "#070508";
-        sctx.fillRect(0, 0, ART_W, ART_H);
+        sctx.fillRect(0, 0, viewW, viewH);
 
         sctx.font = `bold ${Math.round(CH * 1.02)}px "Consolas", "Menlo", "DejaVu Sans Mono", monospace`;
         sctx.textAlign = "center";
         sctx.textBaseline = "middle";
 
-        const waveR = opened ? t * 1750 : -1;
+        const waveR = opened ? t * 1750 * scale : -1;
+        const centerX = ox + 540 * scale;
+        const centerY = oy + 815 * scale;
 
         for (let r = 0; r < ROWS; r++) {
           const sy = r * 2;
@@ -1065,8 +1095,8 @@
 
             const px = (c + 0.5) * CW;
             if (opened && t < 1.1) {
-              const dist = Math.hypot(px - 540, (py - 815) * 1.08);
-              const flash = clamp(1 - Math.abs(waveR - dist) / 110, 0, 1);
+              const dist = Math.hypot(px - centerX, (py - centerY) * 1.08);
+              const flash = clamp(1 - Math.abs(waveR - dist) / (110 * scale), 0, 1);
               if (flash > 0.05) {
                 R = R * (1 - 0.6 * flash) + 255 * 0.75 * flash;
                 G = G * (1 - 0.6 * flash) + 230 * 0.75 * flash;
@@ -1086,6 +1116,12 @@
           }
         }
 
+        // draw overlays in virtual coordinates
+        sctx.save();
+        sctx.translate(ox, oy);
+        sctx.scale(scale, scale);
+        sctx.font = `bold 15px "Consolas", "Menlo", "DejaVu Sans Mono", monospace`;
+
         // snow
         for (const sn of SNOW) {
           const x = 10 + sn.x * 234 + 6 * Math.sin(t * 1.3 + sn.ph);
@@ -1102,7 +1138,6 @@
           const dx = fl.x - 1150, dy = fl.y - 180;
           const x = 1150 + dx * cosA - dy * sinA;
           const y = 180 + dx * sinA + dy * cosA;
-          if (x < 0 || x > ART_W || y < 0 || y > ART_H) continue;
           const b = (0.4 + 0.6 * Math.pow(0.5 + 0.5 * Math.sin(t * fl.spd + fl.phase), 2)) * (0.35 + 0.65 * roomLit);
           sctx.fillStyle = `rgba(255, 224, 148, ${b})`;
           sctx.fillText(b > 0.72 ? "*" : "o", x, y);
@@ -1177,6 +1212,7 @@
             }
           }
         }
+        sctx.restore();
 
         // subtle bloom
         bctx.clearRect(0, 0, bloomCvs.width, bloomCvs.height);
@@ -1184,14 +1220,14 @@
         sctx.save();
         sctx.globalCompositeOperation = "lighter";
         sctx.globalAlpha = 0.14;
-        sctx.drawImage(bloomCvs, 0, 0, ART_W, ART_H);
+        sctx.drawImage(bloomCvs, 0, 0, viewW, viewH);
         sctx.restore();
       }
 
       function drawParticles(list, t0, t, x0, y0, life, hues, sMin, sMax, up) {
         const a = t - t0;
         if (a < 0 || a > life) return;
-        sctx.font = `bold ${Math.round(CH)}px "Consolas", "Menlo", "DejaVu Sans Mono", monospace`;
+        sctx.font = `bold 15px "Consolas", "Menlo", "DejaVu Sans Mono", monospace`;
         for (const p of list) {
           const ang = up ? -Math.PI / 2 + (p.a - 0.5) * 2.5 : p.a * Math.PI * 2;
           const v = sMin + p.s * (sMax - sMin);
@@ -1207,9 +1243,6 @@
 
       function handleClick(e) {
         const rect = stage.getBoundingClientRect();
-        const scale = Math.min(rect.width / ART_W, rect.height / ART_H);
-        const ox = (rect.width - ART_W * scale) / 2;
-        const oy = (rect.height - ART_H * scale) / 2;
         const x = (e.clientX - rect.left - ox) / scale;
         const y = (e.clientY - rect.top - oy) / scale;
 
@@ -1241,8 +1274,10 @@
         const roomLit = opened ? sm((t - T_POP) / 0.7) : 0;
 
         ctx.save();
-        ctx.scale(SX, SY);
-        ctx.clearRect(0, 0, ART_W, ART_H);
+        ctx.scale(SRC_W / viewW, SRC_H / viewH);
+        ctx.translate(ox, oy);
+        ctx.scale(scale, scale);
+        ctx.clearRect(-ox / scale - 40, -oy / scale - 40, viewW / scale + 80, viewH / scale + 80);
 
         drawRoom(t, roomLit);
         drawTree(t, roomLit);
